@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.db
+.venv/
+venv/
+.env
+data/creditcard.csv
+.DS_Store
+
+
+# Large / local-only files
+Cridit_Card_Fraud_Detection/
+*.xlsx
+*.docx
+~$*
+database/*.db-journal

@@ -1,0 +1,99 @@
+{
+  "selected_model": "Random Forest",
+  "dataset_source": "Kaggle Credit Card Fraud Dataset (DATASET.csv)",
+  "total_rows": 283726,
+  "genuine_rows": 283253,
+  "fraud_rows": 473,
+  "train_rows_before_balancing": 226980,
+  "train_rows_after_balancing": 50000,
+  "test_rows": 56746,
+  "trained_at": "2026-12-14T06:52:36.844872+00:00",
+  "models": {
+    "Random Forest": {
+      "precision": 0.6972,
+      "recall": 0.8,
+      "f1_score": 0.7451,
+      "roc_auc": 0.9814,
+      "confusion_matrix": [
+        [
+          56618,
+          33
+        ],
+        [
+          19,
+          76
+        ]
+      ],
+      "classification_report": {
+        "0": {
+          "precision": 0.9996645302540742,
+          "recall": 0.9994174860108382,
+          "f1-score": 0.9995409928677353,
+          "support": 56651.0
+        },
+        "1": {
+          "precision": 0.6972477064220184,
+          "recall": 0.8,
+          "f1-score": 0.7450980392156863,
+          "support": 95.0
+        },
+        "accuracy": 0.9990836358509851,
+        "macro avg": {
+          "precision": 0.8484561183380464,
+          "recall": 0.8997087430054191,
+          "f1-score": 0.8723195160417108,
+          "support": 56746.0
+        },
+        "weighted avg": {
+          "precision": 0.9991582461412901,
+          "recall": 0.9990836358509851,
+          "f1-score": 0.9991150230972327,
+          "support": 56746.0
+        }
+      }
+    },
+    "Logistic Regression": {
+      "precision": 0.0563,
+      "recall": 0.8737,
+      "f1_score": 0.1058,
+      "roc_auc": 0.9638,
+      "confusion_matrix": [
+        [
+          55260,
+          1391
+        ],
+        [
+          12,
+          83
+        ]
+      ],
+      "classification_report": {
+        "0": {
+          "precision": 0.9997828918801563,
+          "recall": 0.9754461527598807,
+          "f1-score": 0.9874645961955988,
+          "support": 56651.0
+        },
+        "1": {
+          "precision": 0.056309362279511534,
+          "recall": 0.8736842105263158,
+          "f1-score": 0.10579987253027406,
+          "support": 95.0
+        },
+        "accuracy": 0.9752757903640785,
+        "macro avg": {
+          "precision": 0.5280461270798339,
+          "recall": 0.9245651816430982,
+          "f1-score": 0.5466322343629364,
+          "support": 56746.0
+        },
+        "weighted avg": {
+          "precision": 0.9982033975490657,
+          "recall": 0.9752757903640785,
+          "f1-score": 0.985988577643662,
+          "support": 56746.0
+        }
+      }
+    }
+  }
+}

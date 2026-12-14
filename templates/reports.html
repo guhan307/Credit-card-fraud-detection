@@ -1,0 +1,237 @@
+{% extends "base.html" %}
+{% block title %}Reports | Credit Card Fraud Detection{% endblock %}
+{% block page_heading %}Reports &amp; Analytics{% endblock %}
+
+{% block content %}
+<!-- CSV Export Bar -->
+<div class="card-clean p-3 p-md-4 mb-4">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div>
+            <h2 class="h6 fw-bold mb-1">Download Transaction Reports (CSV / PDF)</h2>
+            <p class="text-muted small mb-0">Export complete, fraudulent, or genuine transaction reports for offline review. PDF reports include the summary and model evaluation metrics.</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{{ url_for('main.api_export_pdf', type='all') }}" class="btn btn-sm btn-primary-blue">
+                <i class="bi bi-file-earmark-pdf me-1"></i> Total Report (PDF)
+            </a>
+            <a href="{{ url_for('main.api_export_pdf', type='fraud') }}" class="btn btn-sm btn-outline-danger">
+                <i class="bi bi-file-earmark-pdf me-1"></i> Fraud Report (PDF)
+            </a>
+            <a href="{{ url_for('main.api_export_pdf', type='genuine') }}" class="btn btn-sm btn-outline-success">
+                <i class="bi bi-file-earmark-pdf me-1"></i> Genuine Report (PDF)
+            </a>
+        </div>
+        <div class="d-flex flex-wrap gap-2 w-100">
+            <a href="{{ url_for('main.api_export_csv', type='all') }}" class="btn btn-sm btn-primary-blue">
+                <i class="bi bi-file-earmark-spreadsheet me-1"></i> Total Report (CSV)
+            </a>
+            <a href="{{ url_for('main.api_export_csv', type='fraud') }}" class="btn btn-sm btn-outline-danger">
+                <i class="bi bi-download me-1"></i> Fraud Report (CSV)
+            </a>
+            <a href="{{ url_for('main.api_export_csv', type='genuine') }}" class="btn btn-sm btn-outline-success">
+                <i class="bi bi-download me-1"></i> Genuine Report (CSV)
+            </a>
+        </div>
+    </div>
+</div>
+
+<!-- Three Report Summary Cards -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="kpi-card">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <span class="kpi-label mb-0">Total Transactions Report</span>
+                <span class="kpi-icon bg-soft-blue"><i class="bi bi-receipt"></i></span>
+            </div>
+            <div class="kpi-value" id="repTotalCount">0</div>
+            <div class="small text-muted mt-1">
+                Total Volume: <strong id="repTotalAmount">$0.00</strong> &middot; Avg: <strong id="repAvgAmount">$0.00</strong>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="kpi-card">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <span class="kpi-label mb-0">Fraud Transaction Report</span>
+                <span class="kpi-icon bg-soft-red"><i class="bi bi-shield-exclamation"></i></span>
+            </div>
+            <div class="kpi-value text-danger" id="repFraudCount">0</div>
+            <div class="small text-muted mt-1">
+                Flagged Value: <strong id="repFraudAmount">$0.00</strong> &middot; Rate: <strong id="repFraudRate">0.0%</strong>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="kpi-card">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <span class="kpi-label mb-0">Genuine Transaction Report</span>
+                <span class="kpi-icon bg-soft-green"><i class="bi bi-shield-check"></i></span>
+            </div>
+            <div class="kpi-value text-success" id="repGenuineCount">0</div>
+            <div class="small text-muted mt-1">
+                Verified Value: <strong id="repGenuineAmount">$0.00</strong>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Row -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-4">
+        <div class="card-clean p-3 p-md-4 h-100">
+            <h3 class="h6 fw-bold mb-1">Fraud vs. Genuine</h3>
+            <p class="small text-muted mb-3">Classification split</p>
+            <div class="chart-box">
+                <canvas id="reportSplitChart"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="card-clean p-3 p-md-4 h-100">
+            <h3 class="h6 fw-bold mb-1">Risk Level Distribution</h3>
+            <p class="small text-muted mb-3">Low, Medium, and High risk counts</p>
+            <div class="chart-box">
+                <canvas id="reportRiskChart"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="card-clean p-3 p-md-4 h-100">
+            <h3 class="h6 fw-bold mb-1">Daily Volume Trend</h3>
+            <p class="small text-muted mb-3">Genuine vs. Fraudulent by date</p>
+            <div class="chart-box">
+                <canvas id="reportTrendChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ML Model Evaluation Metrics -->
+<div class="card-clean p-3 p-md-4 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h3 class="h6 fw-bold mb-0">Machine Learning Model Evaluation</h3>
+            <small class="text-muted" id="modelDatasetInfo">Loading model metrics...</small>
+        </div>
+        <span class="status-pill pill-reviewed" id="selectedModelBadge">Model: -</span>
+    </div>
+    <div class="row g-3 align-items-center">
+        <div class="col-lg-7">
+            <div class="row g-2">
+                <div class="col-6 col-sm-3">
+                    <div class="p-3 rounded-3 bg-light border text-center" style="border-color: var(--border-soft) !important;">
+                        <div class="small text-muted">Precision</div>
+                        <div class="h5 fw-bold mb-0 text-primary" id="metricPrecision">-</div>
+                    </div>
+                </div>
+                <div class="col-6 col-sm-3">
+                    <div class="p-3 rounded-3 bg-light border text-center" style="border-color: var(--border-soft) !important;">
+                        <div class="small text-muted">Recall</div>
+                        <div class="h5 fw-bold mb-0 text-primary" id="metricRecall">-</div>
+                    </div>
+                </div>
+                <div class="col-6 col-sm-3">
+                    <div class="p-3 rounded-3 bg-light border text-center" style="border-color: var(--border-soft) !important;">
+                        <div class="small text-muted">F1-Score</div>
+                        <div class="h5 fw-bold mb-0 text-primary" id="metricF1">-</div>
+                    </div>
+                </div>
+                <div class="col-6 col-sm-3">
+                    <div class="p-3 rounded-3 bg-light border text-center" style="border-color: var(--border-soft) !important;">
+                        <div class="small text-muted">ROC-AUC</div>
+                        <div class="h5 fw-bold mb-0 text-primary" id="metricAuc">-</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-5">
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered mb-0 text-center small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Confusion Matrix</th>
+                            <th>Pred: Genuine</th>
+                            <th>Pred: Fraud</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th>Actual: Genuine</th>
+                            <td id="cmTN" class="fw-bold text-success">-</td>
+                            <td id="cmFP" class="fw-bold text-warning">-</td>
+                        </tr>
+                        <tr>
+                            <th>Actual: Fraud</th>
+                            <td id="cmFN" class="fw-bold text-danger">-</td>
+                            <td id="cmTP" class="fw-bold text-primary">-</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Tabbed Fraud & Genuine Transaction Report Tables -->
+<div class="card-clean overflow-hidden">
+    <div class="p-3 p-md-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2" style="border-color: var(--border-soft) !important;">
+        <ul class="nav nav-pills" id="reportTableTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active btn-sm" id="fraud-report-tab" data-bs-toggle="pill" data-bs-target="#fraudReportPane" type="button" role="tab">
+                    Fraud Transaction Report
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link btn-sm" id="genuine-report-tab" data-bs-toggle="pill" data-bs-target="#genuineReportPane" type="button" role="tab">
+                    Genuine Transaction Report
+                </button>
+            </li>
+        </ul>
+    </div>
+    <div class="tab-content">
+        <div class="tab-pane fade show active" id="fraudReportPane" role="tabpanel">
+            <div class="table-responsive">
+                <table class="table table-clean table-hover">
+                    <thead>
+                        <tr>
+                            <th>Transaction ID</th>
+                            <th>Amount</th>
+                            <th>Date &amp; Time</th>
+                            <th>Risk Level</th>
+                            <th>Risk %</th>
+                            <th>Alert Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="fraudReportBody">
+                        <tr><td colspan="6" class="text-center py-4 text-muted">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="tab-pane fade" id="genuineReportPane" role="tabpanel">
+            <div class="table-responsive">
+                <table class="table table-clean table-hover">
+                    <thead>
+                        <tr>
+                            <th>Transaction ID</th>
+                            <th>Amount</th>
+                            <th>Date &amp; Time</th>
+                            <th>Risk Level</th>
+                            <th>Confidence</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="genuineReportBody">
+                        <tr><td colspan="6" class="text-center py-4 text-muted">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/reports.js') }}"></script>
+{% endblock %}
+

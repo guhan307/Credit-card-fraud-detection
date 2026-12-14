@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 150" role="img" aria-label="Transaction scoring illustration">
+<defs><filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+<g fill="none" stroke="#6ee7b7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)">
+
+<rect x="15" y="40" width="125" height="78" rx="9" fill="rgba(110,231,183,0.14)"/>
+<rect x="30" y="58" width="24" height="18" rx="3" stroke="#fbbf24"/>
+<line x1="30" y1="67" x2="54" y2="67" stroke="#fbbf24" stroke-width="1.4"/>
+<text x="30" y="100" fill="#6ee7b7" stroke="none" font-family="Consolas, monospace" font-size="13" letter-spacing="1">•••• 4821</text>
+<line x1="100" y1="58" x2="125" y2="58" opacity="0.6"/>
+<line x1="145" y1="78" x2="168" y2="78" stroke-dasharray="4 4"/><polyline points="163,73 169,78 163,83"/>
+<rect x="180" y="50" width="56" height="56" rx="7" fill="#0b1f17"/>
+<rect x="192" y="62" width="32" height="32" rx="3" fill="rgba(110,231,183,0.14)"/>
+<line x1="194" y1="44" x2="194" y2="50"/><line x1="194" y1="106" x2="194" y2="112"/><line x1="208" y1="44" x2="208" y2="50"/><line x1="208" y1="106" x2="208" y2="112"/><line x1="222" y1="44" x2="222" y2="50"/><line x1="222" y1="106" x2="222" y2="112"/><line x1="174" y1="64" x2="180" y2="64"/><line x1="236" y1="64" x2="242" y2="64"/><line x1="174" y1="78" x2="180" y2="78"/><line x1="236" y1="78" x2="242" y2="78"/><line x1="174" y1="92" x2="180" y2="92"/><line x1="236" y1="92" x2="242" y2="92"/>
+<text x="208" y="83" fill="#6ee7b7" stroke="none" font-family="Segoe UI, Arial" font-weight="700" font-size="12" text-anchor="middle">ML</text>
+<line x1="246" y1="78" x2="258" y2="78" stroke-dasharray="4 4"/>
+<circle cx="276" cy="78" r="16" fill="#0b1f17"/><polyline points="268,78 274,84 285,72" stroke-width="2.8"/>
+</g></svg>

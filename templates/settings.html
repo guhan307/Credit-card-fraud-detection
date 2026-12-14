@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}Settings | Credit Card Fraud Detection{% endblock %}
+{% block page_heading %}Dataset &amp; Email Settings{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Dataset Integration -->
+    <div class="col-lg-6">
+        <div class="card-clean p-3 p-md-4 h-100">
+            <h2 class="h6 fw-bold mb-1"><i class="bi bi-database me-1"></i>Training Dataset Integration</h2>
+            <p class="text-muted small mb-3">
+                The model trains on the real Kaggle <em>Credit Card Fraud Detection</em> dataset (284,807 transactions)
+                when it is available, and falls back to the generated sample data otherwise.
+            </p>
+
+            <ul class="list-group list-group-flush small mb-3" id="datasetStatusList">
+                <li class="list-group-item px-0 text-muted">Loading dataset status...</li>
+            </ul>
+
+            <div class="d-flex flex-wrap gap-2 mb-4">
+                <button type="button" id="retrainBtn" class="btn btn-sm btn-soft-blue">
+                    <i class="bi bi-arrow-repeat me-1"></i> Retrain Model on Active Dataset
+                </button>
+            </div>
+
+            <h3 class="h6 fw-bold mb-1">Upload a New Dataset</h3>
+            <p class="text-muted small mb-2">
+                CSV with columns <code>Time, V1–V28, Amount, Class</code> (the Kaggle <code>creditcard.csv</code> format).
+                It is saved as <code>data/creditcard.csv</code> and the model is retrained immediately; this can take a minute or two for the full dataset.
+            </p>
+            <form id="datasetUploadForm" class="d-flex flex-wrap gap-2" novalidate>
+                <input type="file" class="form-control flex-grow-1" id="datasetFile" accept=".csv" style="max-width: 360px;">
+                <button type="submit" id="datasetUploadBtn" class="btn btn-primary-blue">
+                    <i class="bi bi-cloud-upload me-1"></i> Upload &amp; Retrain
+                </button>
+            </form>
+            <div id="datasetMessage" class="d-none small mt-3 mb-0 alert" role="alert"></div>
+        </div>
+    </div>
+
+    <!-- Admin Email Notification Settings -->
+    <div class="col-lg-6">
+        <div class="card-clean p-3 p-md-4 h-100">
+            <h2 class="h6 fw-bold mb-1"><i class="bi bi-envelope-exclamation me-1"></i>Admin Fraud Email Notifications</h2>
+            <p class="text-muted small mb-3">
+                An email goes to the admin address whenever a transaction is predicted <strong>Fraudulent</strong>
+                (one summary email per CSV batch). Without SMTP credentials, alerts are only recorded in the log below as <em>Simulated</em>.
+            </p>
+            <form id="emailSettingsForm" novalidate>
+                <div class="form-check form-switch mb-3">
+                    <input class="form-check-input" type="checkbox" role="switch" id="emailEnabled">
+                    <label class="form-check-label small fw-semibold" for="emailEnabled">Enable fraud alert emails</label>
+                </div>
+                <div class="mb-2">
+                    <label for="adminEmail" class="form-label">Admin Email (recipient)</label>
+                    <input type="email" class="form-control form-control-sm" id="adminEmail" placeholder="admin@yourbank.com" required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-8">
+                        <label for="smtpHost" class="form-label">SMTP Host</label>
+                        <input type="text" class="form-control form-control-sm" id="smtpHost" placeholder="smtp.gmail.com">
+                    </div>
+                    <div class="col-4">
+                        <label for="smtpPort" class="form-label">Port</label>
+                        <input type="number" class="form-control form-control-sm" id="smtpPort" placeholder="587">
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label for="smtpUser" class="form-label">SMTP Username (sender address)</label>
+                    <input type="text" class="form-control form-control-sm" id="smtpUser" autocomplete="off" placeholder="alerts@gmail.com">
+                </div>
+                <div class="mb-2">
+                    <label for="smtpPassword" class="form-label">SMTP Password / App Password</label>
+                    <input type="password" class="form-control form-control-sm" id="smtpPassword" autocomplete="new-password">
+                    <div class="form-text" id="smtpPasswordHint">For Gmail, create an App Password (requires 2-Step Verification).</div>
+                </div>
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="smtpTls">
+                    <label class="form-check-label small" for="smtpTls">Use STARTTLS</label>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="submit" id="saveEmailBtn" class="btn btn-sm btn-primary-blue">
+                        <i class="bi bi-save me-1"></i> Save Settings
+                    </button>
+                    <button type="button" id="testEmailBtn" class="btn btn-sm btn-soft-blue">
+                        <i class="bi bi-send me-1"></i> Send Test Email
+                    </button>
+                </div>
+                <div id="emailMessage" class="d-none small mt-3 mb-0 alert" role="alert"></div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Email Notification Log -->
+<div class="card-clean overflow-hidden mt-4">
+    <div class="p-3 p-md-4 border-bottom" style="border-color: var(--border-soft) !important;">
+        <h2 class="h6 fw-bold mb-0">Email Notification Log</h2>
+        <small class="text-muted">The 30 most recent fraud alert emails</small>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-clean table-hover mb-0">
+            <thead>
+                <tr><th>Time</th><th>Recipient</th><th>Subject</th><th>Status</th><th>Detail</th></tr>
+            </thead>
+            <tbody id="emailLogBody">
+                <tr><td colspan="5" class="text-center py-4 text-muted">Loading...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/settings.js') }}"></script>
+{% endblock %}

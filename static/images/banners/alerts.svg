@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 150" role="img" aria-label="Fraud alerts illustration">
+<defs><filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+<g fill="none" stroke="#6ee7b7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)">
+
+<circle cx="150" cy="77" r="52" opacity="0.55" stroke-dasharray="none"/><circle cx="150" cy="77" r="64" opacity="0.35" stroke-dasharray="6 6"/><circle cx="150" cy="77" r="76" opacity="0.2" stroke-dasharray="3 8"/>
+<path d="M150 25 L190 40.6 V77.0 C190 105.08 172.0 121.72 150 129 C128.0 121.72 110 105.08 110 77.0 V40.6 Z" fill="#0b1f17" stroke="#f87171" stroke-width="2.6"/>
+<rect x="146" y="50" width="8" height="40" rx="4" fill="#f87171" stroke="none"/>
+<circle cx="150" cy="104" r="5" fill="#f87171" stroke="none"/>
+<path d="M235 52 C235 34 259 34 259 52 V64 L265 71 H229 L235 64 Z" fill="#0b1f17" stroke="#fbbf24"/>
+<circle cx="247" cy="76" r="3.5" fill="#fbbf24" stroke="none"/>
+<line x1="270" y1="40" x2="278" y2="34" stroke="#fbbf24"/><line x1="272" y1="52" x2="281" y2="52" stroke="#fbbf24"/>
+<polygon points="32,122 52,86 72,122" fill="#0b1f17" stroke="#fbbf24"/>
+<line x1="52" y1="99" x2="52" y2="110" stroke="#fbbf24" stroke-width="3"/><circle cx="52" cy="116" r="1.8" fill="#fbbf24" stroke="#fbbf24"/>
+</g></svg>

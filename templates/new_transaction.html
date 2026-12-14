@@ -1,0 +1,252 @@
+{% extends "base.html" %}
+{% block title %}New Transaction | Credit Card Fraud Detection{% endblock %}
+{% block page_heading %}New Transaction Check{% endblock %}
+
+{% block content %}
+<!-- Quick Sample Fill Bar -->
+<div class="card-clean p-3 mb-4">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+            <div class="fw-bold small">Quick Sample Test Data</div>
+            <div class="text-muted small">Load verified Kaggle-schema sample features or enter your own values below.</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-sm btn-outline-success" id="loadGenuineBtn">
+                <i class="bi bi-check-circle me-1"></i> Load Genuine Sample
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-warning" id="loadMediumBtn">
+                <i class="bi bi-exclamation-circle me-1"></i> Load Medium Risk Sample
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-danger" id="loadFraudBtn">
+                <i class="bi bi-shield-exclamation me-1"></i> Load Fraud Sample
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="resetFormBtn">
+                <i class="bi bi-arrow-counterclockwise me-1"></i> Reset
+            </button>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Left: Transaction Input Form -->
+    <div class="col-lg-7">
+        <div class="card-clean p-3 p-md-4">
+            <h2 class="h6 fw-bold mb-3">Enter Transaction Details</h2>
+            <form id="predictionForm" novalidate>
+                <div class="row g-3 mb-3">
+                    <div class="col-md-4">
+                        <label for="transaction_id" class="form-label">Transaction ID</label>
+                        <div class="input-group">
+                            <input type="text" class="form-control" id="transaction_id" name="transaction_id" value="{{ default_txn_id }}" required maxlength="64">
+                            <button type="button" class="btn btn-outline-secondary" id="newTxnIdBtn" title="Generate a new unique Transaction ID" aria-label="Generate new Transaction ID">
+                                <i class="bi bi-arrow-repeat"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <label for="Amount" class="form-label">Transaction Amount ($)</label>
+                        <input type="number" step="0.01" min="0" class="form-control" id="Amount" name="Amount" value="85.50" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label for="Time" class="form-label">Transaction Time (sec)</label>
+                        <input type="number" step="0.1" min="0" class="form-control" id="Time" name="Time" value="43200" required>
+                    </div>
+                </div>
+
+                <hr class="my-3" style="border-color: var(--border-soft);">
+
+                <div class="mb-2 d-flex align-items-center justify-content-between">
+                    <div>
+                        <span class="fw-bold small">Key PCA Fraud Features</span>
+                        <span class="text-muted small ms-1">(Primary signals from Kaggle dataset)</span>
+                    </div>
+                </div>
+                <div class="row g-2 mb-3">
+                    {% for col in key_pca_features %}
+                    <div class="col-6 col-sm-4 col-md-3">
+                        <label for="feat_{{ col }}" class="form-label small mb-1">{{ col }}</label>
+                        <input type="number" step="any" class="form-control form-control-sm feature-input" id="feat_{{ col }}" name="{{ col }}" value="0.0" required>
+                    </div>
+                    {% endfor %}
+                </div>
+
+                <!-- Collapsible Remaining PCA Features -->
+                <div class="accordion mb-4" id="pcaAccordion">
+                    <div class="accordion-item border" style="border-color: var(--border-soft) !important;">
+                        <h2 class="accordion-header">
+                            <button class="accordion-button collapsed py-2 small fw-semibold bg-light" type="button" data-bs-toggle="collapse" data-bs-target="#otherPcaCollapse">
+                                Additional PCA Features ({{ other_pca_features|length }} fields: V1–V28)
+                            </button>
+                        </h2>
+                        <div id="otherPcaCollapse" class="accordion-collapse collapse" data-bs-parent="#pcaAccordion">
+                            <div class="accordion-body">
+                                <div class="row g-2">
+                                    {% for col in other_pca_features %}
+                                    <div class="col-6 col-sm-4 col-md-3">
+                                        <label for="feat_{{ col }}" class="form-label small mb-1">{{ col }}</label>
+                                        <input type="number" step="any" class="form-control form-control-sm feature-input" id="feat_{{ col }}" name="{{ col }}" value="0.0" required>
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="formErrorBox" class="alert alert-danger d-none small" role="alert"></div>
+
+                <button type="submit" id="predictBtn" class="btn btn-primary-blue w-100 py-2">
+                    <i class="bi bi-cpu me-1"></i> Predict Transaction Status
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Right: Prediction Result & Summary -->
+    <div class="col-lg-5">
+        <div class="card-clean p-3 p-md-4 h-100">
+            <h2 class="h6 fw-bold mb-3">Prediction Result</h2>
+
+            <div id="resultPlaceholder" class="text-center py-5">
+                <div class="kpi-icon bg-soft-blue mx-auto mb-3" style="width: 56px; height: 56px; font-size: 1.5rem;">
+                    <i class="bi bi-shield-lock"></i>
+                </div>
+                <p class="fw-semibold mb-1">Ready for ML Prediction</p>
+                <p class="text-muted small mb-0">
+                    Enter transaction values or load a sample preset, then click <strong>Predict Transaction Status</strong>.
+                </p>
+            </div>
+
+            <div id="resultPanel" class="d-none">
+                <div id="resultStatusBanner" class="rounded-3 p-3 mb-3 border">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div>
+                            <div class="small text-uppercase fw-semibold opacity-75">Classification</div>
+                            <div class="h4 fw-bold mb-0" id="resPredictionLabel">-</div>
+                        </div>
+                        <span id="resStatusIcon" class="fs-2"></span>
+                    </div>
+                </div>
+
+                <div class="row g-3 mb-3">
+                    <div class="col-6">
+                        <div class="p-3 rounded-3 bg-light border" style="border-color: var(--border-soft) !important;">
+                            <div class="small text-muted">Fraud Risk Score</div>
+                            <div class="h5 fw-bold mb-0" id="resFraudProb">0%</div>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="p-3 rounded-3 bg-light border" style="border-color: var(--border-soft) !important;">
+                            <div class="small text-muted">Model Confidence</div>
+                            <div class="h5 fw-bold mb-0" id="resConfidence">0%</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Fraud Risk Indicator Bar -->
+                <div class="mb-4">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small fw-semibold">Fraud Risk Indicator</span>
+                        <span id="resRiskBadge" class="status-pill">-</span>
+                    </div>
+                    <div class="progress" style="height: 10px;">
+                        <div id="resRiskBar" class="progress-bar" role="progressbar" style="width: 0%;"></div>
+                    </div>
+                    <div class="d-flex justify-content-between text-muted mt-1" style="font-size: 0.72rem;">
+                        <span>Low (&lt;30%)</span>
+                        <span>Medium (30–69%)</span>
+                        <span>High (&ge;70%)</span>
+                    </div>
+                </div>
+
+                <!-- Explainable AI (SHAP) -->
+                <div class="border-top pt-3 mb-3" style="border-color: var(--border-soft) !important;">
+                    <h3 class="h6 fw-bold mb-1"><i class="bi bi-lightbulb me-1"></i>Why this prediction? (Explainable AI)</h3>
+                    <p class="text-muted small mb-2">Top features driving the model's decision, measured with SHAP values.</p>
+                    <div id="resShapExplanation"></div>
+                </div>
+
+                <div id="resEmailNotice" class="d-none small mb-3"></div>
+
+                <!-- Transaction Summary -->
+                <div class="border-top pt-3" style="border-color: var(--border-soft) !important;">
+                    <h3 class="h6 fw-bold mb-2">Transaction Summary</h3>
+                    <ul class="list-group list-group-flush small">
+                        <li class="list-group-item d-flex justify-content-between px-0">
+                            <span class="text-muted">Transaction ID</span>
+                            <span class="fw-semibold" id="sumTxnId">-</span>
+                        </li>
+                        <li class="list-group-item d-flex justify-content-between px-0">
+                            <span class="text-muted">Amount</span>
+                            <span class="fw-semibold" id="sumAmount">-</span>
+                        </li>
+                        <li class="list-group-item d-flex justify-content-between px-0">
+                            <span class="text-muted">Transaction Time</span>
+                            <span class="fw-semibold" id="sumTime">-</span>
+                        </li>
+                        <li class="list-group-item d-flex justify-content-between px-0">
+                            <span class="text-muted">Alert Status</span>
+                            <span class="fw-semibold" id="sumAlertStatus">-</span>
+                        </li>
+                        <li class="list-group-item d-flex justify-content-between px-0">
+                            <span class="text-muted">ML Model Used</span>
+                            <span class="fw-semibold" id="sumModelName">-</span>
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="d-flex gap-2 mt-3">
+                    <a href="{{ url_for('main.history') }}" class="btn btn-sm btn-soft-blue flex-fill">View History</a>
+                    <a href="{{ url_for('main.alerts') }}" class="btn btn-sm btn-outline-danger flex-fill" id="goAlertsBtn">Review Alerts</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Batch CSV Transaction Upload -->
+<div class="card-clean p-3 p-md-4 mt-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+        <div>
+            <h2 class="h6 fw-bold mb-1"><i class="bi bi-filetype-csv me-1"></i>Batch CSV Transaction Upload</h2>
+            <p class="text-muted small mb-0">
+                Upload a CSV with columns <code>Time, V1–V28, Amount</code> (optional <code>transaction_id</code>; extra columns such as <code>Class</code> are ignored).
+                Up to {{ config.MAX_BATCH_PREDICT_ROWS }} rows per file. The admin gets one summary email for any fraud found.
+            </p>
+        </div>
+        <a href="{{ url_for('main.api_batch_template') }}" class="btn btn-sm btn-soft-blue">
+            <i class="bi bi-download me-1"></i> Download Sample CSV
+        </a>
+    </div>
+    <form id="batchUploadForm" class="d-flex flex-wrap gap-2" novalidate>
+        <input type="file" class="form-control flex-grow-1" id="batchCsvFile" accept=".csv" style="max-width: 480px;">
+        <button type="submit" id="batchUploadBtn" class="btn btn-primary-blue">
+            <i class="bi bi-upload me-1"></i> Upload &amp; Predict
+        </button>
+    </form>
+    <div id="batchErrorBox" class="alert alert-danger d-none small mt-3 mb-0" role="alert"></div>
+
+    <div id="batchResults" class="d-none mt-3">
+        <div class="row g-2 mb-2 text-center small">
+            <div class="col-6 col-md-3"><div class="p-2 rounded border bg-light">Processed<div class="h5 fw-bold mb-0" id="batchTotal">0</div></div></div>
+            <div class="col-6 col-md-3"><div class="p-2 rounded border bg-light">Genuine<div class="h5 fw-bold mb-0 text-success" id="batchGenuine">0</div></div></div>
+            <div class="col-6 col-md-3"><div class="p-2 rounded border bg-light">Fraudulent<div class="h5 fw-bold mb-0 text-danger" id="batchFraud">0</div></div></div>
+            <div class="col-6 col-md-3"><div class="p-2 rounded border bg-light">Queued for Review<div class="h5 fw-bold mb-0 text-warning" id="batchSuspicious">0</div></div></div>
+        </div>
+        <div id="batchEmailNotice" class="small text-muted mb-2"></div>
+        <div class="table-responsive" style="max-height: 360px;">
+            <table class="table table-clean table-hover table-sm">
+                <thead>
+                    <tr><th>Transaction ID</th><th>Amount</th><th>Prediction</th><th>Risk</th><th>Fraud %</th><th></th></tr>
+                </thead>
+                <tbody id="batchResultsBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/predict.js') }}"></script>
+{% endblock %}
+
