@@ -139,6 +139,31 @@ function renderModelMetrics(metrics) {
     document.getElementById("cmFP").textContent = cm[0][1];
     document.getElementById("cmFN").textContent = cm[1][0];
     document.getElementById("cmTP").textContent = cm[1][1];
+
+    renderModelComparison(metrics);
+}
+
+function renderModelComparison(metrics) {
+    const cv = metrics.cross_validation;
+    if (!cv) return;
+    const cell = (v) => `<td>${(v.mean * 100).toFixed(1)}% &plusmn; ${(v.std * 100).toFixed(1)}</td>`;
+    document.getElementById("cvFolds").textContent = cv.folds;
+    document.getElementById("cvBody").innerHTML = Object.entries(cv.models).map(([name, m]) => `
+        <tr class="${name === metrics.selected_model ? "fw-bold" : ""}">
+            <th>${escapeHtml(name)}${name === metrics.selected_model ? " (selected)" : ""}</th>
+            ${cell(m.precision)}${cell(m.recall)}${cell(m.f1_score)}${cell(m.pr_auc)}
+        </tr>
+    `).join("");
+
+    const t = metrics.thresholds;
+    const c = metrics.cost_analysis;
+    if (t && c) {
+        document.getElementById("costInfo").textContent =
+            `Risk levels: Medium from ${(t.medium * 100).toFixed(1)}%, High from ${(t.high * 100).toFixed(1)}%. ` +
+            `Based on assumed costs of ${c.review_cost} per review and ${c.false_block_cost} per wrongly blocked customer, ` +
+            `and an average fraud loss of ${c.fraud_loss}.`;
+    }
+    document.getElementById("cvSection").classList.remove("d-none");
 }
 
 function renderFraudReportTable(rows) {

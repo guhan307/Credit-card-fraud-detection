@@ -9,9 +9,14 @@ import joblib
 import numpy as np
 import pandas as pd
 import sklearn
+import xgboost
+from sklearn.base import clone
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
+    average_precision_score,
+    brier_score_loss,
     classification_report,
     confusion_matrix,
     f1_score,
@@ -19,9 +24,10 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedKFold, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+from xgboost import XGBClassifier
 
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if BASE_DIR not in sys.path:
@@ -29,6 +35,10 @@ if BASE_DIR not in sys.path:
 
 from config import Config
 from ml.generate_sample_data import FEATURE_COLUMNS, generate_sample_dataset
+
+
+CV_FOLDS = 5
+MIN_ROWS_PER_CLASS = 50
 
 
 def load_dataset() -> tuple[pd.DataFrame, str]:
@@ -60,66 +70,114 @@ def clean_and_preprocess(df: pd.DataFrame) -> pd.DataFrame:
     """Clean missing values, duplicates, and validate required schema."""
     validate_dataset_columns(df)
     expected_cols = FEATURE_COLUMNS + ["Class"]
-    cleaned = df[expected_cols].copy()
+    cleaned = df[expected_cols].astype(float)
     cleaned = cleaned.dropna().drop_duplicates().reset_index(drop=True)
+    if not cleaned["Class"].isin([0, 1]).all():
+        raise ValueError("The Class column must contain only 0 (genuine) and 1 (fraud).")
     cleaned["Class"] = cleaned["Class"].astype(int)
+    for label, name in ((0, "genuine"), (1, "fraud")):
+        count = int((cleaned["Class"] == label).sum())
+        if count < MIN_ROWS_PER_CLASS:
+            raise ValueError(
+                f"Dataset has only {count} usable {name} rows; at least {MIN_ROWS_PER_CLASS} are needed."
+            )
     return cleaned
 
 
-def oversample_minority_class(
-    X_train: pd.DataFrame,
-    y_train: pd.Series,
-    random_state: int = 42,
-    max_majority_samples: int = 25000,
-) -> tuple[pd.DataFrame, pd.Series]:
-    """Balance training classes cleanly (scales to full 284k-row Kaggle dataset)."""
-    rng = np.random.default_rng(random_state)
-    majority_idx = y_train[y_train == 0].index.to_numpy()
-    minority_idx = y_train[y_train == 1].index.to_numpy()
-
-    if len(minority_idx) == 0:
-        return X_train, y_train
-
-    if len(majority_idx) > max_majority_samples:
-        majority_idx = rng.choice(majority_idx, size=max_majority_samples, replace=False)
-
-    keep_idx = np.concatenate([majority_idx, minority_idx])
-    X_base = X_train.loc[keep_idx].reset_index(drop=True)
-    y_base = y_train.loc[keep_idx].reset_index(drop=True)
-
-    n_majority = len(majority_idx)
-    n_minority = len(minority_idx)
-    if n_minority >= n_majority:
-        return X_base, y_base
-
-    needed = n_majority - n_minority
-    sampled_idx = rng.choice(minority_idx, size=needed, replace=True)
-
-    X_minority_synth = X_train.loc[sampled_idx].copy().reset_index(drop=True)
-    # Add tiny Gaussian noise to avoid exact copies while preserving feature bounds
-    feature_stds = X_train.std(axis=0).replace(0, 1.0)
-    noise = rng.normal(0.0, 0.03, size=X_minority_synth.shape) * feature_stds.to_numpy()
-    X_minority_synth = pd.DataFrame(
-        X_minority_synth.to_numpy() + noise,
-        columns=X_train.columns,
-    )
-    X_minority_synth["Time"] = np.clip(X_minority_synth["Time"], 0.0, None)
-    X_minority_synth["Amount"] = np.clip(X_minority_synth["Amount"], 0.01, None)
-
-    y_minority_synth = pd.Series(np.ones(needed, dtype=int))
-
-    X_balanced = pd.concat([X_base, X_minority_synth], ignore_index=True)
-    y_balanced = pd.concat([y_base, y_minority_synth], ignore_index=True)
-
-    shuffle_order = rng.permutation(len(X_balanced))
-    return (
-        X_balanced.iloc[shuffle_order].reset_index(drop=True),
-        y_balanced.iloc[shuffle_order].reset_index(drop=True),
+def split_dataset(df: pd.DataFrame):
+    """Return the fixed, stratified 80/20 split: X_train, X_test, y_train, y_test."""
+    return train_test_split(
+        df[FEATURE_COLUMNS], df["Class"], test_size=0.20, stratify=df["Class"], random_state=42
     )
 
 
-def evaluate_model(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series) -> dict:
-    """Compute Precision, Recall, F1-score, ROC-AUC, and Confusion Matrix."""
+def build_candidates() -> dict[str, Pipeline]:
+    """Create the untrained candidate models that are compared with cross-validation.
+
+    All candidates train on the real, unbalanced rows. Undersampling genuine rows and adding
+    synthetic fraud rows caused many more false alarms (5-fold F1 0.74 instead of 0.87 for XGBoost).
+    """
+    classifiers = {
+        "XGBoost": XGBClassifier(
+            n_estimators=400,
+            max_depth=6,
+            learning_rate=0.05,
+            subsample=0.8,
+            colsample_bytree=0.8,
+            scale_pos_weight=10,  # mild extra weight on fraud; calibration corrects the probabilities
+            eval_metric="logloss",
+            tree_method="hist",
+            random_state=42,
+            n_jobs=-1,
+        ),
+        "Random Forest": RandomForestClassifier(
+            n_estimators=150,
+            max_depth=14,
+            min_samples_split=4,
+            max_samples=0.25,  # keeps training time reasonable on the full dataset
+            random_state=42,
+            n_jobs=-1,
+        ),
+        "Logistic Regression": LogisticRegression(max_iter=1000, random_state=42),
+    }
+    return {
+        name: Pipeline([("scaler", StandardScaler()), ("classifier", classifier)])
+        for name, classifier in classifiers.items()
+    }
+
+
+def cross_validate_model(model: Pipeline, X: pd.DataFrame, y: pd.Series) -> dict:
+    """Return mean and standard deviation of each metric over stratified folds."""
+    scores: dict[str, list[float]] = {"precision": [], "recall": [], "f1_score": [], "pr_auc": []}
+    folds = StratifiedKFold(n_splits=CV_FOLDS, shuffle=True, random_state=42)
+    for train_idx, val_idx in folds.split(X, y):
+        fold_model = clone(model).fit(X.iloc[train_idx], y.iloc[train_idx])
+        y_val = y.iloc[val_idx]
+        prob = fold_model.predict_proba(X.iloc[val_idx])[:, 1]
+        pred = (prob >= 0.5).astype(int)
+        scores["precision"].append(precision_score(y_val, pred, zero_division=0))
+        scores["recall"].append(recall_score(y_val, pred, zero_division=0))
+        scores["f1_score"].append(f1_score(y_val, pred, zero_division=0))
+        scores["pr_auc"].append(average_precision_score(y_val, prob))
+    return {
+        metric: {"mean": round(float(np.mean(v)), 4), "std": round(float(np.std(v)), 4)}
+        for metric, v in scores.items()
+    }
+
+
+def cost_based_thresholds(fraud_loss: float) -> dict[str, float]:
+    """Derive the Low/Medium/High cut-offs from business costs.
+
+    For a calibrated fraud probability p, the expected cost of each action is:
+        allow  (Low)    = p * fraud_loss
+        review (Medium) = REVIEW_COST
+        block  (High)   = (1 - p) * FALSE_BLOCK_COST
+    Each cut-off is the p at which the next action becomes the cheaper one.
+    """
+    medium = Config.REVIEW_COST / max(fraud_loss, 1e-9)
+    high = 1 - Config.REVIEW_COST / Config.FALSE_BLOCK_COST
+    # Keep the levels ordered around 0.5, where the prediction changes to Fraudulent
+    return {
+        "medium": round(float(np.clip(medium, 0.01, 0.49)), 4),
+        "high": round(float(np.clip(high, 0.51, 0.99)), 4),
+    }
+
+
+def total_cost(y_true: pd.Series, prob: np.ndarray, thresholds: dict[str, float], fraud_loss: float) -> float:
+    """Total cost of acting on these probabilities, assuming a review always finds the truth."""
+    y_arr = np.asarray(y_true)
+    low = prob < thresholds["medium"]
+    high = prob >= thresholds["high"]
+    cost = (
+        (low & (y_arr == 1)).sum() * fraud_loss
+        + (~low & ~high).sum() * Config.REVIEW_COST
+        + (high & (y_arr == 0)).sum() * Config.FALSE_BLOCK_COST
+    )
+    return round(float(cost), 2)
+
+
+def evaluate_model(model, X_test: pd.DataFrame, y_test: pd.Series) -> dict:
+    """Compute Precision, Recall, F1-score, ROC-AUC, PR-AUC, and Confusion Matrix."""
     y_pred = model.predict(X_test)
     y_prob = model.predict_proba(X_test)[:, 1]
     cm = confusion_matrix(y_test, y_pred)
@@ -129,23 +187,26 @@ def evaluate_model(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series) -> 
         "recall": round(float(recall_score(y_test, y_pred, zero_division=0)), 4),
         "f1_score": round(float(f1_score(y_test, y_pred, zero_division=0)), 4),
         "roc_auc": round(float(roc_auc_score(y_test, y_prob)), 4),
+        "pr_auc": round(float(average_precision_score(y_test, y_prob)), 4),
         "confusion_matrix": cm.tolist(),
         "classification_report": classification_report(y_test, y_pred, output_dict=True, zero_division=0),
     }
 
 
-def save_sample_test_cases(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series) -> None:
+def save_sample_test_cases(
+    model, X_test: pd.DataFrame, y_test: pd.Series, thresholds: dict[str, float]
+) -> None:
     """Save verified Low, Medium, and High risk test cases for the frontend form."""
     probs = model.predict_proba(X_test)[:, 1]
     test_with_probs = X_test.copy()
     test_with_probs["_prob"] = probs
     test_with_probs["_true"] = y_test.values
 
-    low_candidates = test_with_probs[test_with_probs["_prob"] < 0.15]
-    high_candidates = test_with_probs[test_with_probs["_prob"] >= 0.80]
+    low_candidates = test_with_probs[test_with_probs["_prob"] < thresholds["medium"]]
+    high_candidates = test_with_probs[test_with_probs["_prob"] >= thresholds["high"]]
     med_candidates = test_with_probs[
-        (test_with_probs["_prob"] >= Config.MEDIUM_RISK_THRESHOLD)
-        & (test_with_probs["_prob"] < Config.HIGH_RISK_THRESHOLD)
+        (test_with_probs["_prob"] >= thresholds["medium"])
+        & (test_with_probs["_prob"] < thresholds["high"])
     ]
 
     def row_to_features(row: pd.Series) -> dict:
@@ -165,7 +226,7 @@ def save_sample_test_cases(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Ser
                 for col in FEATURE_COLUMNS
             }
             p = float(model.predict_proba(pd.DataFrame([candidate])[FEATURE_COLUMNS])[0, 1])
-            if Config.MEDIUM_RISK_THRESHOLD <= p < Config.HIGH_RISK_THRESHOLD:
+            if thresholds["medium"] <= p < thresholds["high"]:
                 blended = candidate
                 break
         med_case = blended if blended else {
@@ -197,90 +258,97 @@ def save_sample_test_cases(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Ser
     print(f"Saved sample test cases to: {Config.SAMPLE_CASES_PATH}")
 
 
-def train_and_save() -> dict:
-    """Run the full ML workflow and save the best trained model."""
-    raw_df, dataset_source = load_dataset()
+def _row_hashes(df: pd.DataFrame) -> pd.Series:
+    return pd.util.hash_pandas_object(df[FEATURE_COLUMNS], index=False)
+
+
+def _current_model_f1(X_ref: pd.DataFrame, y_ref: pd.Series) -> float | None:
+    """F1 of the saved model on the reference rows, or None if there is no usable model."""
+    if not os.path.exists(Config.MODEL_PATH):
+        return None
+    try:
+        model = joblib.load(Config.MODEL_PATH)["model"]
+        return float(f1_score(y_ref, model.predict(X_ref), zero_division=0))
+    except Exception as exc:
+        print(f"Saved model cannot be used for comparison ({exc}).")
+        return None
+
+
+def train_and_save(
+    dataset_path: str | None = None,
+    dataset_name: str | None = None,
+    only_if_better: bool = False,
+) -> dict:
+    """Run the full ML workflow and save the best model.
+
+    dataset_path trains on that CSV instead of the active dataset. With only_if_better, nothing is
+    written unless the new model beats the saved one. Both are scored on the ACTIVE dataset's
+    held-out rows, so an unusually easy or mislabelled upload cannot win on its own data.
+    The returned summary has "saved", "old_f1" and "new_f1".
+    """
+    if dataset_path:
+        raw_df = pd.read_csv(dataset_path)
+        dataset_source = f"Kaggle-format upload ({dataset_name or os.path.basename(dataset_path)})"
+    else:
+        raw_df, dataset_source = load_dataset()
     df = clean_and_preprocess(raw_df)
 
-    X = df[FEATURE_COLUMNS]
+    reference = None
+    if only_if_better and dataset_path:
+        active_df = clean_and_preprocess(load_dataset()[0])
+        _, X_ref, _, y_ref = split_dataset(active_df)
+        reference = (X_ref, y_ref)
+        # The new model must not train on the rows used to judge it
+        df = df[~_row_hashes(df).isin(_row_hashes(X_ref))].reset_index(drop=True)
+        df = clean_and_preprocess(df)
+
     y = df["Class"]
+    X_train, X_test, y_train, y_test = split_dataset(df)
 
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.20, stratify=y, random_state=42
-    )
+    cv_results = {}
+    test_results = {}
+    candidates = build_candidates()
+    for name, pipeline in candidates.items():
+        print(f"{CV_FOLDS}-fold cross-validation: {name}...", flush=True)
+        cv_results[name] = cross_validate_model(pipeline, X_train, y_train)
+        print("  -> " + ", ".join(
+            f"{metric}: {v['mean']:.4f} +/- {v['std']:.4f}" for metric, v in cv_results[name].items()
+        ), flush=True)
 
-    X_train_bal, y_train_bal = oversample_minority_class(X_train, y_train, random_state=42)
+    best_name = max(cv_results, key=lambda n: cv_results[n]["f1_score"]["mean"])
+    print(f"Selected {best_name} (highest cross-validated F1). Calibrating probabilities...", flush=True)
 
-    candidates = {
-        "Random Forest": Pipeline(
-            [
-                ("scaler", StandardScaler()),
-                (
-                    "classifier",
-                    RandomForestClassifier(
-                        n_estimators=150,
-                        max_depth=14,
-                        min_samples_split=4,
-                        class_weight="balanced",
-                        random_state=42,
-                        n_jobs=-1,
-                    ),
-                ),
-            ]
-        ),
-        "Logistic Regression": Pipeline(
-            [
-                ("scaler", StandardScaler()),
-                (
-                    "classifier",
-                    LogisticRegression(
-                        max_iter=1000,
-                        class_weight="balanced",
-                        random_state=42,
-                    ),
-                ),
-            ]
-        ),
-    }
+    # ensemble=False: the calibrator learns from out-of-fold predictions, then one pipeline is
+    # refitted on all training rows. That single pipeline is also what SHAP explains.
+    best_model = CalibratedClassifierCV(
+        candidates[best_name], method=Config.CALIBRATION_METHOD, cv=CV_FOLDS, ensemble=False
+    ).fit(X_train, y_train)
+    explain_pipeline = best_model.calibrated_classifiers_[0].estimator
 
-    results = {}
-    best_name = None
-    best_f1 = -1.0
-    best_model = None
+    old_f1 = new_f1 = None
+    if only_if_better:
+        X_ref, y_ref = reference or (X_test, y_test)
+        old_f1 = _current_model_f1(X_ref, y_ref)
+        new_f1 = float(f1_score(y_ref, best_model.predict(X_ref), zero_division=0))
+        if old_f1 is not None and not new_f1 > old_f1:
+            print(f"New model F1 {new_f1:.4f} is not above current F1 {old_f1:.4f}; keeping current model.")
+            return {"saved": False, "old_f1": round(old_f1, 4), "new_f1": round(new_f1, 4)}
 
     for name, pipeline in candidates.items():
-        print(f"Training {name}...")
-        pipeline.fit(X_train_bal, y_train_bal)
-        metrics = evaluate_model(pipeline, X_test, y_test)
-        results[name] = metrics
+        fitted = best_model if name == best_name else pipeline.fit(X_train, y_train)
+        test_results[name] = evaluate_model(fitted, X_test, y_test)
+        m = test_results[name]
         print(
-            f"  -> Precision: {metrics['precision']:.4f}, "
-            f"Recall: {metrics['recall']:.4f}, "
-            f"F1: {metrics['f1_score']:.4f}, "
-            f"ROC-AUC: {metrics['roc_auc']:.4f}"
+            f"Test set, {name}: Precision {m['precision']:.4f}, Recall {m['recall']:.4f}, "
+            f"F1 {m['f1_score']:.4f}, PR-AUC {m['pr_auc']:.4f}, {m['confusion_matrix']}"
         )
-        print(f"  -> Confusion Matrix: {metrics['confusion_matrix']}")
 
-        if metrics["f1_score"] > best_f1:
-            best_f1 = metrics["f1_score"]
-            best_name = name
-            best_model = pipeline
-
-    os.makedirs(Config.ML_DIR, exist_ok=True)
-    bg_rows = min(100, len(X_train_bal))
-    bg_scaled = best_model.named_steps["scaler"].transform(X_train_bal.iloc[:bg_rows])
-    joblib.dump(
-        {
-            "model": best_model,
-            "model_name": best_name,
-            "feature_columns": FEATURE_COLUMNS,
-            "background_scaled": bg_scaled,
-            "sklearn_version": sklearn.__version__,
-            "trained_at": datetime.now(timezone.utc).isoformat(),
-        },
-        Config.MODEL_PATH,
-    )
-    print(f"\nSaved best model ({best_name}) to: {Config.MODEL_PATH}")
+    fraud_loss = float(X_train.loc[y_train == 1, "Amount"].mean())
+    thresholds = cost_based_thresholds(fraud_loss)
+    prob_raw = explain_pipeline.predict_proba(X_test)[:, 1]
+    prob_cal = best_model.predict_proba(X_test)[:, 1]
+    previous = {"medium": Config.MEDIUM_RISK_THRESHOLD, "high": Config.HIGH_RISK_THRESHOLD}
+    trained_at = datetime.now(timezone.utc).isoformat()
 
     summary = {
         "selected_model": best_name,
@@ -288,21 +356,60 @@ def train_and_save() -> dict:
         "total_rows": int(len(df)),
         "genuine_rows": int((y == 0).sum()),
         "fraud_rows": int((y == 1).sum()),
-        "train_rows_before_balancing": int(len(X_train)),
-        "train_rows_after_balancing": int(len(X_train_bal)),
+        "train_rows": int(len(X_train)),
         "test_rows": int(len(X_test)),
-        "trained_at": datetime.now(timezone.utc).isoformat(),
-        "models": results,
+        "trained_at": trained_at,
+        "cross_validation": {"folds": CV_FOLDS, "models": cv_results},
+        "calibration": {
+            "method": Config.CALIBRATION_METHOD,
+            "brier_before": round(float(brier_score_loss(y_test, prob_raw)), 6),
+            "brier_after": round(float(brier_score_loss(y_test, prob_cal)), 6),
+        },
+        "thresholds": thresholds,
+        "cost_analysis": {
+            "fraud_loss": round(fraud_loss, 2),
+            "review_cost": Config.REVIEW_COST,
+            "false_block_cost": Config.FALSE_BLOCK_COST,
+            "test_cost": total_cost(y_test, prob_cal, thresholds, fraud_loss),
+            "test_cost_default_thresholds": total_cost(y_test, prob_cal, previous, fraud_loss),
+            "test_cost_no_model": round(float((y_test == 1).sum() * fraud_loss), 2),
+        },
+        "models": test_results,
     }
+
+    os.makedirs(Config.ML_DIR, exist_ok=True)
+    background = X_train.sample(min(100, len(X_train)), random_state=42)
+    temp_model_path = Config.MODEL_PATH + ".tmp"
+    joblib.dump(
+        {
+            "model": best_model,
+            "model_name": best_name,
+            "explain_pipeline": explain_pipeline,
+            "thresholds": thresholds,
+            "feature_columns": FEATURE_COLUMNS,
+            "background_scaled": explain_pipeline.named_steps["scaler"].transform(background),
+            "sklearn_version": sklearn.__version__,
+            "xgboost_version": xgboost.__version__,
+            "trained_at": trained_at,
+        },
+        temp_model_path,
+    )
+    os.replace(temp_model_path, Config.MODEL_PATH)
+    print(f"\nSaved {best_name} to: {Config.MODEL_PATH}")
 
     with open(Config.METRICS_PATH, "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)
     print(f"Saved evaluation metrics to: {Config.METRICS_PATH}")
+    print(f"Thresholds: {thresholds}; costs: {summary['cost_analysis']}; calibration: {summary['calibration']}")
 
-    save_sample_test_cases(best_model, X_test, y_test)
-    return summary
+    save_sample_test_cases(best_model, X_test, y_test, thresholds)
+    return {
+        **summary,
+        "saved": True,
+        "old_f1": None if old_f1 is None else round(old_f1, 4),
+        "new_f1": None if new_f1 is None else round(new_f1, 4),
+    }
 
 
 if __name__ == "__main__":
     train_and_save()
-

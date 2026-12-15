@@ -26,7 +26,9 @@
             <h3 class="h6 fw-bold mb-1">Upload a New Dataset</h3>
             <p class="text-muted small mb-2">
                 CSV with columns <code>Time, V1–V28, Amount, Class</code> (the Kaggle <code>creditcard.csv</code> format).
-                It is saved as <code>data/creditcard.csv</code> and the model is retrained immediately; this can take a minute or two for the full dataset.
+                The model is retrained immediately, which can take 10 minutes or more for the full dataset.
+                <strong>Safety check:</strong> the new model and dataset are kept only if the F1-score is higher than the current model's,
+                with both scored on the same held-out transactions. Otherwise nothing changes.
             </p>
             <form id="datasetUploadForm" class="d-flex flex-wrap gap-2" novalidate>
                 <input type="file" class="form-control flex-grow-1" id="datasetFile" accept=".csv" style="max-width: 360px;">

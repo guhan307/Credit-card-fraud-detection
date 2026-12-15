@@ -153,9 +153,9 @@
                         <div id="resRiskBar" class="progress-bar" role="progressbar" style="width: 0%;"></div>
                     </div>
                     <div class="d-flex justify-content-between text-muted mt-1" style="font-size: 0.72rem;">
-                        <span>Low (&lt;30%)</span>
-                        <span>Medium (30–69%)</span>
-                        <span>High (&ge;70%)</span>
+                        <span>Low (&lt;{{ "%.1f"|format(thresholds.medium * 100) }}%)</span>
+                        <span>Medium</span>
+                        <span>High (&ge;{{ "%.1f"|format(thresholds.high * 100) }}%)</span>
                     </div>
                 </div>
 

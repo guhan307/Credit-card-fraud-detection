@@ -170,6 +170,20 @@
             </div>
         </div>
     </div>
+
+    <div id="cvSection" class="d-none mt-4">
+        <h4 class="h6 fw-bold mb-1">Model Comparison (<span id="cvFolds">5</span>-Fold Cross-Validation)</h4>
+        <p class="small text-muted mb-2">Mean &plusmn; standard deviation across folds of the training data, at a 50% cut-off and before calibration.</p>
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-2 text-center small">
+                <thead class="table-light">
+                    <tr><th>Model</th><th>Precision</th><th>Recall</th><th>F1-Score</th><th>PR-AUC</th></tr>
+                </thead>
+                <tbody id="cvBody"></tbody>
+            </table>
+        </div>
+        <p class="small text-muted mb-0" id="costInfo"></p>
+    </div>
 </div>
 
 <!-- Tabbed Fraud & Genuine Transaction Report Tables -->

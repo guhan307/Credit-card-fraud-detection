@@ -210,7 +210,7 @@ function renderPredictionResult(data) {
     document.getElementById("sumAmount").textContent = formatCurrency(data.amount);
     document.getElementById("sumTime").textContent = `${Number(data.transaction_time).toFixed(1)}s`;
     document.getElementById("sumAlertStatus").innerHTML = renderAlertStatusBadge(data.alert_status);
-    document.getElementById("sumModelName").textContent = data.model_name || "Random Forest";
+    document.getElementById("sumModelName").textContent = data.model_name || "-";
 
     document.getElementById("resShapExplanation").innerHTML = renderShapExplanation(data.explanation);
 

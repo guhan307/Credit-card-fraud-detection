@@ -28,11 +28,11 @@ A beginner-friendly, full-stack **Credit Card Fraud Detection** web application 
    - **PDF report generation** (ReportLab): Total / Fraud / Genuine reports from the Reports page, or a PDF of the current filters from Transaction History. Each report includes an executive summary, model evaluation, and the transaction table.
 7. **Actual Dataset Integration**
    - Trains on the real Kaggle *Credit Card Fraud Detection* dataset (284,807 transactions). It is picked up automatically from, in order: the `DATASET_PATH` environment variable, `data/creditcard.csv`, or `Cridit_Card_Fraud_Detection/DATASET.csv`. If none exists, the generated sample data is used.
-   - **Dataset & Email Settings** page: shows the active dataset and model metrics, uploads a new dataset, and retrains with one click.
+   - **Dataset & Email Settings** page: shows the active dataset and model metrics, uploads a new dataset, and retrains with one click. A new model is kept only if its F1-score improves.
 8. **CSV Transaction Upload (Batch Prediction)**
    - On **New Transaction**, upload a CSV (`Time, V1–V28, Amount`, optional `transaction_id`) of up to 2,000 rows. Every row is validated, scored, and saved; suspicious rows go to Fraud Alerts. A sample CSV can be downloaded from the page.
 9. **Explainable AI (SHAP)**
-   - Every prediction shows the top features that pushed it towards *Fraud* or *Genuine*, computed with SHAP `TreeExplainer` (Random Forest) or `LinearExplainer` (Logistic Regression), plus a plain-language summary. Also shown in each transaction's **Details** modal.
+   - Every prediction shows the top features that pushed it towards *Fraud* or *Genuine*, computed with SHAP `TreeExplainer` (XGBoost, Random Forest) or `LinearExplainer` (Logistic Regression), plus a plain-language summary. Also shown in each transaction's **Details** modal.
 10. **Admin Email Fraud Notification**
     - When a transaction is predicted *Fraudulent*, an HTML alert email (including the SHAP summary) is sent to the admin address; a CSV batch sends one summary email. Configure SMTP on the **Dataset & Email Settings** page and verify with **Send Test Email**. Without SMTP credentials, alerts are recorded in the Email Notification Log as *Simulated*.
 
@@ -59,12 +59,14 @@ Credit-Card-Fraud-Detection-Using-Machine-Learning/
 ├── ml/
 │   ├── __init__.py
 │   ├── generate_sample_data.py   # Generates Kaggle-schema sample data if needed
-│   ├── train_model.py            # Cleans, balances, trains, evaluates & saves model
-│   ├── fraud_model.joblib        # Saved scikit-learn Pipeline (generated)
+│   ├── train_model.py            # Cleans, cross-validates, calibrates, evaluates & saves model
+│   ├── fraud_model.joblib        # Saved calibrated model (generated)
 │   └── model_metrics.json        # Saved evaluation metrics (generated)
 ├── data/
 │   ├── sample_creditcard.csv     # Realistic Kaggle-schema sample dataset
 │   └── sample_test_cases.json    # Verified Low, Medium & High risk UI test cases
+├── notebooks/
+│   └── velocity_features_demo.ipynb  # Transaction frequency/velocity demo (synthetic data)
 ├── templates/
 │   ├── base.html                 # Shared sidebar, topbar & modal layout
 │   ├── login.html                # Login / Registration / Forgot Password page
@@ -94,13 +96,24 @@ Credit-Card-Fraud-Detection-Using-Machine-Learning/
 1. **Load Dataset**: Loads the real Kaggle Credit Card Fraud Detection dataset if present (`DATASET_PATH` env var, `data/creditcard.csv`, or `Cridit_Card_Fraud_Detection/DATASET.csv`); otherwise automatically generates `data/sample_creditcard.csv` matching the exact Kaggle schema (`Time`, `V1`–`V28`, `Amount`, `Class`).
 2. **Clean & Preprocess**: Drops missing values and duplicates, enforces numeric schema, and applies `StandardScaler` inside a Scikit-learn `Pipeline`.
 3. **Stratified Split**: Splits 80% training / 20% testing while preserving fraud ratio.
-4. **Handle Class Imbalance**: Applies minority-class oversampling with subtle Gaussian jitter on the **training split only** (preventing test data leakage), combined with `class_weight="balanced"`.
-5. **Train & Compare Models**: Trains both **Random Forest** and **Logistic Regression**.
-6. **Evaluate & Save**: Computes Precision, Recall, F1-score, ROC-AUC, and Confusion Matrix on the untouched test set, saves the best pipeline to `ml/fraud_model.joblib`, and writes metrics to `ml/model_metrics.json`.
+4. **Compare Models with 5-Fold Cross-Validation**: Compares **XGBoost**, **Random Forest** and **Logistic Regression** on the training split by Precision, Recall, F1-score and PR-AUC. The highest mean F1 wins. Models train on the real, unbalanced rows; the earlier undersampling and synthetic oversampling caused many false alarms, so it was removed.
+5. **Calibrate Probabilities**: `CalibratedClassifierCV` (sigmoid) makes the fraud probability match the real fraud rate.
+6. **Set Risk Levels from Costs**: Medium starts where a missed fraud costs more on average than a review (`REVIEW_COST / average fraud amount`). High starts where blocking costs less than a review (`1 - REVIEW_COST / FALSE_BLOCK_COST`). Both costs are assumptions set in `config.py`.
+7. **Evaluate & Save**: Computes the metrics and Confusion Matrix on the untouched test set, then saves the model to `ml/fraud_model.joblib` and the metrics to `ml/model_metrics.json`.
 
-> **Using the Real Kaggle Dataset:** The bundled `Cridit_Card_Fraud_Detection/DATASET.csv` is used automatically. To use another copy, upload it on the **Dataset & Email Settings** page, or place it at `data/creditcard.csv` and run `python ml/train_model.py`. Training on the full dataset takes about a minute.
+**Retraining safety check:** on the Settings page, a new model replaces the current one only if its F1-score is higher. Both are scored on the active dataset's held-out rows, which the new model never trains on. If it is not better, the model and dataset stay unchanged. Running `python ml/train_model.py` directly skips this check and always saves.
+
+> **Using the Real Kaggle Dataset:** The bundled `Cridit_Card_Fraud_Detection/DATASET.csv` is used automatically. To use another copy, upload it on the **Dataset & Email Settings** page, or place it at `data/creditcard.csv` and run `python ml/train_model.py`. Training on the full dataset takes 10 minutes or more; keep a laptop plugged in so it does not sleep.
 >
-> Results on the real dataset (held-out 20% test set, 56,746 transactions): Random Forest with Precision 69.7%, Recall 80.0%, F1 74.5%, ROC-AUC 98.1%.
+> | Model | Precision | Recall | F1-score | PR-AUC |
+> |---|---|---|---|---|
+> | **XGBoost (selected)** | 92.9% ± 2.3 | 81.2% ± 4.4 | 86.6% ± 2.0 | 85.4% ± 2.8 |
+> | Random Forest | 91.7% ± 2.9 | 75.1% ± 8.2 | 82.3% ± 5.4 | 82.8% ± 3.8 |
+> | Logistic Regression | 86.3% ± 2.5 | 60.6% ± 5.5 | 71.0% ± 3.2 | 75.3% ± 3.3 |
+>
+> *5-fold cross-validation on the training split (mean ± standard deviation).*
+>
+> On the held-out test set (56,746 transactions, 95 frauds), calibrated XGBoost reaches Precision 98.6%, Recall 76.8% and F1 86.4%: 73 frauds caught, 22 missed, 1 false alarm. Three of the 22 missed frauds are still sent for review as Medium risk.
 
 ### Admin Email Setup (Gmail example)
 

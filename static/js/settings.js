@@ -62,7 +62,8 @@ function renderDatasetStatus(status) {
         item("Model Trained On", escapeHtml(m.dataset_source || "-")),
         item("Active Model", escapeHtml(m.selected_model || "-")),
         item("Precision / Recall / F1", `${pct(stats.precision)} / ${pct(stats.recall)} / ${pct(stats.f1_score)}`),
-        item("ROC-AUC", pct(stats.roc_auc)),
+        item("ROC-AUC / PR-AUC", `${pct(stats.roc_auc)} / ${pct(stats.pr_auc)}`),
+        item("Medium / High risk from", m.thresholds ? `${pct(m.thresholds.medium)} / ${pct(m.thresholds.high)}` : "-"),
         item("Last Trained", escapeHtml((m.trained_at || "-").replace("T", " ").slice(0, 19))),
         item("Explainable AI", status.shap_available
             ? '<span class="status-pill pill-genuine">SHAP enabled</span>'
@@ -95,7 +96,7 @@ async function handleDatasetUpload(event) {
             return;
         }
         renderDatasetStatus(data.status);
-        showBoxMessage("datasetMessage", data.message, "success");
+        showBoxMessage("datasetMessage", data.message, data.saved ? "success" : "warning");
         fileInput.value = "";
     } catch (err) {
         showBoxMessage("datasetMessage", "Network error while uploading the dataset.", "danger");
@@ -107,7 +108,7 @@ async function handleDatasetUpload(event) {
 async function handleRetrain() {
     const btn = document.getElementById("retrainBtn");
     setBusy(btn, true, "Retraining...");
-    showBoxMessage("datasetMessage", "Retraining the model. This can take a minute on the full dataset.", "info");
+    showBoxMessage("datasetMessage", "Retraining the model. This can take 10 minutes or more on the full dataset.", "info");
     try {
         const res = await fetch("/api/dataset/retrain", { method: "POST" });
         const data = await res.json();
@@ -116,7 +117,7 @@ async function handleRetrain() {
             return;
         }
         renderDatasetStatus(data.status);
-        showBoxMessage("datasetMessage", data.message, "success");
+        showBoxMessage("datasetMessage", data.message, data.saved ? "success" : "warning");
     } catch (err) {
         showBoxMessage("datasetMessage", "Network error while retraining.", "danger");
     } finally {

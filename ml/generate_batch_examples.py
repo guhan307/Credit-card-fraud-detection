@@ -13,7 +13,6 @@ import sys
 
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import train_test_split
 
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if BASE_DIR not in sys.path:
@@ -21,7 +20,7 @@ if BASE_DIR not in sys.path:
 
 from config import Config
 from ml.generate_sample_data import FEATURE_COLUMNS
-from ml.train_model import clean_and_preprocess, load_dataset
+from ml.train_model import clean_and_preprocess, load_dataset, split_dataset
 
 OUT_DIR = os.path.join(Config.DATA_DIR, "batch_upload_examples")
 
@@ -36,9 +35,7 @@ def _with_ids(df: pd.DataFrame, prefix: str) -> pd.DataFrame:
 def main() -> None:
     raw_df, source = load_dataset()
     df = clean_and_preprocess(raw_df)
-    X_train, X_test, y_train, y_test = train_test_split(
-        df[FEATURE_COLUMNS], df["Class"], test_size=0.20, stratify=df["Class"], random_state=42
-    )
+    _, X_test, _, y_test = split_dataset(df)
     test = X_test.copy()
     test["Class"] = y_test.values
     genuine = test[test["Class"] == 0]

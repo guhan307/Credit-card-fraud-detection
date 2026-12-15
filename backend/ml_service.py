@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import threading
 from typing import Any
 import warnings
 
@@ -27,6 +28,7 @@ class FraudModelService:
     def __init__(self) -> None:
         self._bundle: dict[str, Any] | None = None
         self._explainer: Any = None
+        self._retrain_lock = threading.Lock()
 
     def load(self, force_reload: bool = False) -> dict[str, Any]:
         """Load the trained model artifact, retraining if missing or version-mismatched."""
@@ -60,15 +62,26 @@ class FraudModelService:
         self._explainer = None
         return self._bundle
 
-    def retrain(self) -> dict[str, Any]:
-        """Retrain the ML model on the active dataset and reload the cached bundle."""
+    def retrain(self, dataset_path: str | None = None, dataset_name: str | None = None) -> dict[str, Any]:
+        """Retrain, keeping the current model unless the new one has a higher F1-score."""
         from ml.train_model import train_and_save
 
-        summary = train_and_save()
-        self._bundle = None
-        self._explainer = None
-        self.load(force_reload=True)
-        return summary
+        if not self._retrain_lock.acquire(blocking=False):
+            raise RuntimeError("Another retraining run is already in progress.")
+        try:
+            summary = train_and_save(dataset_path, dataset_name, only_if_better=True)
+            if summary["saved"]:
+                self.load(force_reload=True)
+            return summary
+        finally:
+            self._retrain_lock.release()
+
+    def get_thresholds(self) -> dict[str, float]:
+        """Return the Medium and High risk cut-offs stored with the active model."""
+        return self.load().get("thresholds") or {
+            "medium": Config.MEDIUM_RISK_THRESHOLD,
+            "high": Config.HIGH_RISK_THRESHOLD,
+        }
 
     def _get_explainer(self, bundle: dict[str, Any]):
         """Build or return cached SHAP explainer for the active pipeline."""
@@ -77,13 +90,14 @@ class FraudModelService:
         if self._explainer is not None:
             return self._explainer
 
-        pipeline = bundle["model"]
+        pipeline = bundle.get("explain_pipeline", bundle["model"])
         classifier = pipeline.named_steps.get("classifier")
         if classifier is None:
             return None
 
         try:
-            if hasattr(classifier, "estimators_"):
+            # Tree ensembles (XGBoost booster or sklearn forests) use exact TreeSHAP
+            if hasattr(classifier, "get_booster") or hasattr(classifier, "estimators_"):
                 self._explainer = shap.TreeExplainer(classifier)
             else:
                 bg = bundle.get("background_scaled")
@@ -121,9 +135,10 @@ class FraudModelService:
 
     def _classify_risk(self, fraud_prob: float, pred_class: int) -> tuple[str, str, bool]:
         """Map predicted probability and class into risk level and label."""
-        if fraud_prob >= Config.HIGH_RISK_THRESHOLD:
+        thresholds = self.get_thresholds()
+        if fraud_prob >= thresholds["high"]:
             risk_level = "High"
-        elif fraud_prob >= Config.MEDIUM_RISK_THRESHOLD:
+        elif fraud_prob >= thresholds["medium"]:
             risk_level = "Medium"
         else:
             risk_level = "Low"
@@ -135,7 +150,7 @@ class FraudModelService:
     def explain_transaction(self, features: dict[str, float], top_k: int = 8) -> dict[str, Any]:
         """Compute SHAP feature attributions explaining why the model scored a transaction."""
         bundle = self.load()
-        pipeline = bundle["model"]
+        pipeline = bundle.get("explain_pipeline", bundle["model"])
         cols = bundle.get("feature_columns", FEATURE_COLUMNS)
 
         input_df = pd.DataFrame([features])[cols]
@@ -222,7 +237,7 @@ class FraudModelService:
         """Run the ML model on validated transaction features, classify risk, and explain."""
         bundle = self.load()
         model = bundle["model"]
-        model_name = bundle.get("model_name", "Random Forest")
+        model_name = bundle.get("model_name", "XGBoost")
         cols = bundle.get("feature_columns", FEATURE_COLUMNS)
 
         features = self.validate_and_extract_features(payload)
@@ -257,7 +272,7 @@ class FraudModelService:
 
         bundle = self.load()
         model = bundle["model"]
-        model_name = bundle.get("model_name", "Random Forest")
+        model_name = bundle.get("model_name", "XGBoost")
         cols = bundle.get("feature_columns", FEATURE_COLUMNS)
 
         input_df = pd.DataFrame(feature_rows)[cols]

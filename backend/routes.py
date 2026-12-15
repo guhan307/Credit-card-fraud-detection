@@ -128,6 +128,7 @@ def new_transaction():
         key_pca_features=key_pca_features,
         other_pca_features=other_pca_features,
         all_feature_columns=FEATURE_COLUMNS,
+        thresholds=ml_service.get_thresholds(),
     )
 
 
@@ -933,10 +934,23 @@ def api_dataset_status():
     return jsonify(ml_service.get_dataset_status())
 
 
+def _retrain_message(summary: dict) -> str:
+    """Explain to the admin whether the retrained model replaced the current one."""
+    old_f1, new_f1 = summary["old_f1"], summary["new_f1"]
+    if old_f1 is None:
+        return "Model trained and saved."
+    if summary["saved"]:
+        return f"New model saved: F1-score improved from {old_f1:.4f} to {new_f1:.4f}."
+    return (
+        f"Current model kept: the new model's F1-score ({new_f1:.4f}) is not higher than "
+        f"the current one ({old_f1:.4f})."
+    )
+
+
 @main_bp.route("/api/dataset/upload", methods=["POST"])
 @admin_required
 def api_dataset_upload():
-    """Upload a Kaggle creditcard.csv dataset, validate schema, and retrain the ML model."""
+    """Train on an uploaded dataset; adopt the dataset and model only if F1-score improves."""
     file = request.files.get("file")
     if file is None or not file.filename:
         return jsonify({"error": "Please select a Kaggle creditcard.csv file to upload."}), 400
@@ -944,39 +958,41 @@ def api_dataset_upload():
         return jsonify({"error": "Dataset file must be a .csv file."}), 400
 
     os.makedirs(Config.DATA_DIR, exist_ok=True)
-    temp_path = Config.KAGGLE_DATASET_PATH + ".tmp"
-    file.save(temp_path)
+    temp_path = f"{Config.KAGGLE_DATASET_PATH}.{uuid.uuid4().hex}.tmp"
 
     try:
-        header_df = pd.read_csv(temp_path, nrows=20)
-        validate_dataset_columns(header_df)
-        os.replace(temp_path, Config.KAGGLE_DATASET_PATH)
-        ml_service.retrain()
+        file.save(temp_path)
+        validate_dataset_columns(pd.read_csv(temp_path, nrows=20))
+        summary = ml_service.retrain(temp_path, os.path.basename(file.filename))
+        if summary["saved"]:
+            os.replace(temp_path, Config.KAGGLE_DATASET_PATH)
     except Exception as exc:
+        return jsonify({"error": f"Dataset integration failed: {exc}"}), 400
+    finally:
         if os.path.exists(temp_path):
             os.remove(temp_path)
-        return jsonify({"error": f"Dataset integration failed: {exc}"}), 400
 
+    message = _retrain_message(summary)
+    if not summary["saved"]:
+        message += " The uploaded dataset was discarded."
     return jsonify(
-        {
-            "message": "Dataset integrated and ML model retrained successfully!",
-            "status": ml_service.get_dataset_status(),
-        }
+        {"message": message, "saved": summary["saved"], "status": ml_service.get_dataset_status()}
     )
 
 
 @main_bp.route("/api/dataset/retrain", methods=["POST"])
 @admin_required
 def api_dataset_retrain():
-    """Retrain the ML model on the currently active dataset."""
+    """Retrain on the active dataset; the model is replaced only if F1-score improves."""
     try:
-        ml_service.retrain()
+        summary = ml_service.retrain()
     except Exception as exc:
         return jsonify({"error": f"Retraining failed: {exc}"}), 500
 
     return jsonify(
         {
-            "message": "Model retrained successfully.",
+            "message": _retrain_message(summary),
+            "saved": summary["saved"],
             "status": ml_service.get_dataset_status(),
         }
     )

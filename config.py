@@ -34,7 +34,16 @@ class Config:
     MODEL_PATH = os.path.join(ML_DIR, "fraud_model.joblib")
     METRICS_PATH = os.path.join(ML_DIR, "model_metrics.json")
 
-    # Risk thresholds based on predicted fraud probability (0.0 to 1.0)
+    # Costs per transaction used to derive the Low/Medium/High cut-offs during training.
+    # These are project assumptions: change them to match the bank, then retrain.
+    # The loss from a missed fraud is the average fraud Amount in the training data.
+    REVIEW_COST = 5.0        # analyst checks one transaction
+    FALSE_BLOCK_COST = 25.0  # a genuine customer is wrongly blocked
+
+    # How CalibratedClassifierCV maps scores to probabilities: "sigmoid" or "isotonic"
+    CALIBRATION_METHOD = "sigmoid"
+
+    # Fallback risk thresholds, used only if the saved model has no cost-based ones
     MEDIUM_RISK_THRESHOLD = 0.30
     HIGH_RISK_THRESHOLD = 0.70
 
